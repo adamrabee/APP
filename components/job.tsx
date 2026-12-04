@@ -10,6 +10,7 @@ import Animated, { FadeInDown } from 'react-native-reanimated';
 import Svg, { Circle, Defs, LinearGradient, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { T, tap, type IconName } from '@/components/ui';
 import { addDays, parseYmd, today, weekStart } from '@/lib/dates';
+import { job, type Act } from '@/lib/job-store';
 import { JOB } from '@/lib/theme';
 
 export const WEEK_LETTERS = ['ح', 'ن', 'ث', 'ر', 'خ', 'ج', 'س']; // by getDay(): Sun..Sat
@@ -138,7 +139,7 @@ export function StatusPill({ icon, text, onPress, bright }: { icon?: IconName; t
 /** Enter animation wrapper (staggered fade-up). */
 export function Enter({ i = 0, children, style }: { i?: number; children: ReactNode; style?: StyleProp<ViewStyle> }) {
   return (
-    <Animated.View entering={FadeInDown.delay(i * 70).duration(420)} style={style}>
+    <Animated.View entering={job().cfg.rm ? undefined : FadeInDown.delay(i * 70).duration(420)} style={style}>
       {children}
     </Animated.View>
   );
@@ -229,3 +230,17 @@ export function JEmpty({ text, action, onAction }: { text: string; action?: stri
     </View>
   );
 }
+
+export const ACT_ICON: Record<Act['ic'], keyof typeof Ionicons.glyphMap> = { chk: 'checkmark', plus: 'add', rep: 'repeat', flag: 'flag', timer: 'timer-outline' };
+export function ActText({ a, size = 14 }: { a: Act; size?: number }) {
+  return (
+    <T size={size} color="#8F9792" style={{ flex: 1 }} lh={1.45}>
+      {a.a}
+      <T size={size} w="semibold" color="#EEF1EE">
+        {a.b}
+      </T>
+      {a.z}
+    </T>
+  );
+}
+

@@ -121,7 +121,7 @@ const KEY = 'me.theme';
 export function AppThemeProvider({ children }: { children: ReactNode }) {
   const [mode, setModeState] = useState<Mode>('dark');
   useEffect(() => {
-    AsyncStorage.getItem(KEY).then((v) => v === 'light' && setModeState('light')).catch(() => {});
+    // JOB is dark only.
   }, []);
   const value = useMemo<Ctx>(
     () => ({

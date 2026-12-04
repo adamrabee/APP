@@ -1,33 +1,28 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Pressable, ScrollView, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Enter, JEmpty } from '@/components/job';
-import { ProjectCard, projectColor, projectStats } from '@/components/project-card';
-import { Check, confirm, T, tap } from '@/components/ui';
-import { logActivity, toggleWorkTask } from '@/lib/actions';
-import { shortLabel, today } from '@/lib/dates';
-import { get, insert, remove, update, useQuery, useRows } from '@/lib/db';
-import { font, JOB } from '@/lib/theme';
+import { ActText, Enter, JEmpty } from '@/components/job';
+import { Btn, input, useSheets } from '@/components/job-sheets';
+import { NoteGrid } from '@/components/note-card';
+import { ProjectCard, PTABS, type PTab } from '@/components/project-card';
+import { dlab, TaskRow } from '@/components/task-row';
+import { confirm, T, tap } from '@/components/ui';
+import { relTime } from '@/lib/rel-time';
+import { addNote, delProject, projStats, toggleMs, updProject, useJob } from '@/lib/job-store';
+import { JOB } from '@/lib/theme';
 
-const TABS = [
-  { k: 'overview', l: 'نظرة عامة' },
-  { k: 'tasks', l: 'المهام' },
-  { k: 'notes', l: 'الملاحظات' },
-];
+const LABEL: Record<PTab, string> = { overview: 'نظرة عامة', tasks: 'المهام', notes: 'الملاحظات', ideas: 'الأفكار', milestones: 'المراحل', resources: 'المصادر', activity: 'النشاط' };
 
-/** Project detail: the card flies in as a hero, the project colour carries through the tabs. */
+/** Project detail: hero card, then seven tabs in the project's colour. */
 export default function ProjectDetail() {
-  const { id, tab = 'overview', i = '0' } = useLocalSearchParams<{ id: string; tab?: string; i?: string }>();
-  useRows('work_projects');
-  const p = get('work_projects', id);
-  const all = useRows('work_tasks');
-  const tasks = useQuery('work_tasks', (t) => t.project_id === id, (a, b) => Number(a.done) - Number(b.done) || String(a.due_date ?? '9').localeCompare(String(b.due_date ?? '9')), [id]);
-  const [, , , accent] = projectColor(Number(i));
-  const [title, setTitle] = useState('');
-  const [notes, setNotes] = useState<string>(p?.notes ?? '');
-  useEffect(() => setNotes(p?.notes ?? ''), [p?.id]);
+  const { id, tab = 'overview' } = useLocalSearchParams<{ id: string; tab?: PTab }>();
+  const db = useJob();
+  const sheets = useSheets();
+  const p = db.P.find((x) => x.id === id);
+  const [ms, setMs] = useState('');
+  const [res, setRes] = useState({ a: '', b: '' });
   if (!p) {
     return (
       <SafeAreaView style={{ flex: 1, backgroundColor: JOB.bg, padding: 20 }}>
@@ -35,13 +30,13 @@ export default function ProjectDetail() {
       </SafeAreaView>
     );
   }
-  const st = projectStats(p, all);
-  const addTask = () => {
-    if (!title.trim()) return;
-    insert('work_tasks', { title: title.trim(), project_id: p.id, due_date: today(), priority: 'med' });
-    logActivity(`مهمة في ${p.name}: ${title.trim()}`, 'task');
-    setTitle('');
-  };
+  const st = projStats(p);
+  const pts = db.T.filter((t) => t.p === p.id).sort((a, b) => a.date.localeCompare(b.date));
+  const notes = db.N.filter((n) => n.p === p.id && n.g !== 'فكرة');
+  const ideas = db.N.filter((n) => n.p === p.id && n.g === 'فكرة');
+  const pa = db.A.filter((a) => a.p === p.id);
+  const newNote = (g?: string) => router.push({ pathname: '/note/[id]', params: { id: addNote(p.id, g).id } });
+
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: JOB.bg }} edges={['top']}>
       <ScrollView contentContainerStyle={{ padding: 18, paddingBottom: 120, gap: 14 }} keyboardShouldPersistTaps="handled">
@@ -52,84 +47,131 @@ export default function ProjectDetail() {
           </T>
         </Pressable>
         <Enter i={0}>
-          <ProjectCard p={p} i={Number(i)} stats={st} big />
+          <ProjectCard p={p} big />
         </Enter>
-        <View style={{ flexDirection: 'row', gap: 8 }}>
-          {TABS.map((t) => (
-            <Pressable key={t.k} onPress={() => (tap(), router.setParams({ tab: t.k }))} style={{ paddingVertical: 7, paddingHorizontal: 14, borderRadius: 999, backgroundColor: tab === t.k ? accent : 'rgba(255,255,255,0.07)' }}>
-              <T size={13} w="semibold" color={tab === t.k ? '#06120c' : JOB.text}>
-                {t.l}
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+          {PTABS.map((t) => (
+            <Pressable key={t} onPress={() => (tap(), router.setParams({ tab: t }))} style={{ paddingVertical: 7, paddingHorizontal: 14, borderRadius: 999, backgroundColor: tab === t ? p.c : 'rgba(255,255,255,0.07)' }}>
+              <T size={13} w="semibold" color={tab === t ? '#06120c' : JOB.text}>
+                {LABEL[t]}
               </T>
             </Pressable>
           ))}
-        </View>
+        </ScrollView>
 
-        {tab === 'overview' && (
-          <Enter i={1} style={{ gap: 12 }}>
-            <View style={{ flexDirection: 'row', gap: 12 }}>
-              <Stat value={`${st.pct}%`} label="مكتمل" accent={accent} bar={st.pct} />
-              <Stat value={String(st.n)} label={p.deadline ? `مهام · حتى ${shortLabel(p.deadline)}` : 'مهام'} />
-            </View>
-            <T size={13} w="semibold" color={JOB.sub}>
-              التالي
-            </T>
-            {tasks.filter((t) => !t.done).slice(0, 3).map((t) => <WorkRow key={t.id} t={t} accent={accent} />)}
-            {!tasks.some((t) => !t.done) && <JEmpty text="لا توجد مهام مفتوحة." action="أضف مهمة" onAction={() => router.setParams({ tab: 'tasks' })} />}
-          </Enter>
-        )}
+        <Enter key={tab} i={1} style={{ gap: 10 }}>
+          {tab === 'overview' && (
+            <>
+              <View style={{ flexDirection: 'row', gap: 12 }}>
+                <Stat value={`${st.pct}%`} label="مكتمل" accent={p.c} bar={st.pct} />
+                <Stat value={String(st.n)} label={p.dl ? `مهام · حتى ${dlab(p.dl)}` : 'مهام'} />
+              </View>
+              <Sec>التالي</Sec>
+              {pts.filter((t) => !t.d).slice(0, 3).map((t) => <TaskRow key={t.id} t={t} showDate />)}
+              {!pts.some((t) => !t.d) && <JEmpty text="لا توجد مهام مفتوحة." action="أضف مهمة" onAction={() => sheets.newTask(p.id)} />}
+            </>
+          )}
+          {tab === 'tasks' && (
+            <>
+              {pts.map((t) => (
+                <TaskRow key={t.id} t={t} showDate />
+              ))}
+              {pts.length ? <Btn ghost icon="add" text="أضف مهمة" onPress={() => sheets.newTask(p.id)} /> : <JEmpty text="لا توجد مهام بعد." action="أضف مهمة" onAction={() => sheets.newTask(p.id)} />}
+            </>
+          )}
+          {tab === 'notes' && (
+            <>
+              <NoteGrid notes={notes} />
+              {notes.length ? <Btn ghost icon="add" text="ملاحظة جديدة" onPress={() => newNote()} /> : <JEmpty text="لا توجد ملاحظات لهذا المشروع." action="ملاحظة جديدة" onAction={() => newNote()} />}
+            </>
+          )}
+          {tab === 'ideas' && (
+            <>
+              <NoteGrid notes={ideas} />
+              {ideas.length ? <Btn ghost icon="bulb-outline" text="فكرة جديدة" onPress={() => newNote('فكرة')} /> : <JEmpty text="لم تسجّل أي فكرة بعد." action="فكرة جديدة" onAction={() => newNote('فكرة')} />}
+            </>
+          )}
+          {tab === 'milestones' && (
+            <Card>
+              {p.ms.map((m, i) => (
+                <Pressable key={i} onPress={() => (tap(), toggleMs(p.id, i))} onLongPress={() => confirm('حذف المرحلة؟', () => updProject(p.id, { ms: p.ms.filter((_, j) => j !== i) }))} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 11, borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.05)' }}>
+                  <View style={{ width: 22, height: 22, borderRadius: 7, borderWidth: 1.5, borderColor: m.d ? p.c : 'rgba(255,255,255,0.3)', backgroundColor: m.d ? p.c : 'transparent', alignItems: 'center', justifyContent: 'center' }}>{!!m.d && <Ionicons name="checkmark" size={14} color="#06120c" />}</View>
+                  <T style={{ flex: 1 }} strike={!!m.d}>
+                    {m.t}
+                  </T>
+                </Pressable>
+              ))}
+              <TextInput
+                value={ms}
+                onChangeText={setMs}
+                onSubmitEditing={() => {
+                  if (ms.trim()) updProject(p.id, { ms: [...p.ms, { t: ms.trim(), d: 0 }] });
+                  setMs('');
+                }}
+                placeholder="أضف مرحلة واضغط إدخال"
+                placeholderTextColor={JOB.faint}
+                style={{ ...input, backgroundColor: 'transparent', borderWidth: 0, paddingHorizontal: 0 }}
+              />
+            </Card>
+          )}
+          {tab === 'resources' && (
+            <Card>
+              {p.res.map(([a, b], i) => (
+                <Pressable key={i} onLongPress={() => confirm('حذف المصدر؟', () => updProject(p.id, { res: p.res.filter((_, j) => j !== i) }))} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 11, borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.05)' }}>
+                  <T style={{ flex: 1 }}>{a}</T>
+                  <T size={12} color={JOB.sub}>
+                    {b}
+                  </T>
+                </Pressable>
+              ))}
+              <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+                <TextInput value={res.a} onChangeText={(a) => setRes({ ...res, a })} placeholder="اسم المصدر" placeholderTextColor={JOB.faint} style={[input, { flex: 2 }]} />
+                <TextInput value={res.b} onChangeText={(b) => setRes({ ...res, b })} placeholder="أين؟" placeholderTextColor={JOB.faint} style={[input, { flex: 1 }]} />
+                <Pressable
+                  onPress={() => {
+                    if (!res.a.trim()) return;
+                    updProject(p.id, { res: [...p.res, [res.a.trim(), res.b.trim()]] });
+                    setRes({ a: '', b: '' });
+                  }}
+                  style={{ width: 46, borderRadius: 14, backgroundColor: p.c, alignItems: 'center', justifyContent: 'center' }}
+                >
+                  <Ionicons name="add" size={22} color="#06120c" />
+                </Pressable>
+              </View>
+            </Card>
+          )}
+          {tab === 'activity' && (
+            <Card>
+              {pa.length ? (
+                pa.map((a, i) => (
+                  <View key={i} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 }}>
+                    <ActText a={a} size={13} />
+                    <T size={11} color={JOB.faint}>
+                      {relTime(a.ts)}
+                    </T>
+                  </View>
+                ))
+              ) : (
+                <T size={13} color={JOB.sub}>
+                  لا يوجد نشاط بعد.
+                </T>
+              )}
+            </Card>
+          )}
+        </Enter>
 
-        {tab === 'tasks' && (
-          <Enter i={1} style={{ gap: 10 }}>
-            <View style={{ flexDirection: 'row', gap: 8 }}>
-              <TextInput value={title} onChangeText={setTitle} onSubmitEditing={addTask} placeholder="مهمة جديدة…" placeholderTextColor={JOB.faint} style={{ flex: 1, backgroundColor: JOB.card, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 12, color: JOB.text, fontFamily: font.regular, fontSize: 15, textAlign: 'right' }} />
-              <Pressable onPress={addTask} style={{ width: 48, borderRadius: 14, backgroundColor: accent, alignItems: 'center', justifyContent: 'center' }}>
-                <Ionicons name="add" size={22} color="#06120c" />
-              </Pressable>
-            </View>
-            {tasks.map((t) => (
-              <WorkRow key={t.id} t={t} accent={accent} />
-            ))}
-            {tasks.length === 0 && <JEmpty text="لا توجد مهام في هذا المشروع بعد." />}
-          </Enter>
-        )}
-
-        {tab === 'notes' && (
-          <Enter i={1} style={{ gap: 8 }}>
-            <TextInput
-              value={notes}
-              onChangeText={(v) => {
-                setNotes(v);
-                update('work_projects', p.id, { notes: v });
-              }}
-              multiline
-              placeholder="اكتب ملاحظات المشروع… تُحفظ تلقائيًا"
-              placeholderTextColor={JOB.faint}
-              style={{ minHeight: 260, backgroundColor: JOB.card, borderRadius: 20, padding: 16, color: JOB.text, fontFamily: font.regular, fontSize: 15, lineHeight: 26, textAlign: 'right', textAlignVertical: 'top' }}
-            />
-            <T size={12} color={JOB.faint}>
-              محفوظ ✓
-            </T>
-          </Enter>
-        )}
-
-        <Pressable
-          onPress={() =>
-            confirm('أرشفة المشروع؟ تبقى مهامه محفوظة.', () => {
-              update('work_projects', p.id, { archived: true });
-              logActivity(`أرشفة مشروع: ${p.name}`, 'archive');
-              router.back();
-            })
-          }
-          style={{ marginTop: 10, padding: 14, borderRadius: 16, backgroundColor: 'rgba(251,113,133,0.12)', alignItems: 'center' }}
-        >
-          <T w="semibold" color={JOB.rose}>
-            أرشفة المشروع
-          </T>
-        </Pressable>
+        <Btn danger icon="trash-outline" text="حذف المشروع" onPress={() => confirm('حذف المشروع؟ تبقى مهامه وملاحظاته بدون مشروع.', () => (delProject(p.id), router.back()))} />
       </ScrollView>
     </SafeAreaView>
   );
 }
+
+const Sec = ({ children }: { children: string }) => (
+  <T size={13} w="semibold" color={JOB.sub} style={{ marginTop: 4 }}>
+    {children}
+  </T>
+);
+const Card = ({ children }: { children: React.ReactNode }) => <View style={{ padding: 14, borderRadius: 20, backgroundColor: JOB.card, borderWidth: 1, borderColor: 'rgba(255,255,255,0.06)' }}>{children}</View>;
 
 function Stat({ value, label, accent, bar }: { value: string; label: string; accent?: string; bar?: number }) {
   return (
@@ -146,21 +188,5 @@ function Stat({ value, label, accent, bar }: { value: string; label: string; acc
         </View>
       )}
     </View>
-  );
-}
-
-function WorkRow({ t, accent }: { t: any; accent: string }) {
-  return (
-    <Pressable onLongPress={() => confirm('حذف المهمة؟', () => remove('work_tasks', t.id))} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 13, borderRadius: 18, backgroundColor: JOB.card, borderWidth: 1, borderColor: 'rgba(255,255,255,0.06)', opacity: t.done ? 0.5 : 1 }}>
-      <Check on={!!t.done} onPress={() => (tap(), toggleWorkTask(t))} color={accent} />
-      <View style={{ flex: 1 }}>
-        <T size={15} w="semibold" strike={!!t.done}>
-          {t.title}
-        </T>
-        <T size={12} color={JOB.sub}>
-          {[t.due_date ? shortLabel(t.due_date) : 'بدون موعد', t.priority === 'high' ? 'عالية' : t.priority === 'med' ? 'متوسطة' : 'منخفضة'].join(' · ')}
-        </T>
-      </View>
-    </Pressable>
   );
 }

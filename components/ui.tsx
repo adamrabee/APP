@@ -20,13 +20,14 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Circle } from 'react-native-svg';
 import { refreshAll } from '@/lib/db';
+import { job } from '@/lib/job-store';
 import { categoryAccent, font, radius, useTheme, type Accent } from '@/lib/theme';
 import { Mee, type Mood } from './mee';
 
 export type IconName = keyof typeof Ionicons.glyphMap;
 
 export const tap = () => {
-  if (Platform.OS !== 'web') Haptics.selectionAsync().catch(() => {});
+  if (Platform.OS !== 'web' && job().cfg.hap) Haptics.selectionAsync().catch(() => {});
 };
 
 // ───────── Text ─────────

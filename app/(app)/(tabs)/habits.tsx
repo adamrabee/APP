@@ -1,25 +1,19 @@
+import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSequence, withSpring } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { HabitEditor } from '@/components/habit-editor';
 import { Enter, Glow, JEmpty, RoundBtn, SquareGrid } from '@/components/job';
-import { Sheet, T, tap } from '@/components/ui';
-import { bumpHabit } from '@/lib/actions';
-import { addDays, today } from '@/lib/dates';
-import { useQuery, useRows, type Row } from '@/lib/db';
-import { habitStreak } from '@/lib/logic';
+import { useSheets } from '@/components/job-sheets';
+import { T, tap } from '@/components/ui';
+import { today } from '@/lib/dates';
+import { best, hv, logHabit, month, streak, useJob, type Habit } from '@/lib/job-store';
 import { JOB } from '@/lib/theme';
 
-const COLORS = [JOB.em, JOB.orange, JOB.blue, JOB.rose, JOB.violet, JOB.lime, JOB.amber];
-
-/** Habits: colourful square grids, a check-in button that pops today's square. */
+/** Habits: colourful square grids; check-in pops today's square. */
 export default function Habits() {
-  const habits = useQuery('habits', (h) => !h.archived, (a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
-  const logs = useRows('habit_logs');
-  const [adding, setAdding] = useState(false);
-  const best = Math.max(0, ...habits.map((h) => habitStreak(h, logs).longest));
+  const db = useJob();
+  const sheets = useSheets();
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: JOB.bg }} edges={['top']}>
       <Glow strength={0.55} />
@@ -27,72 +21,56 @@ export default function Habits() {
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
           <View>
             <T size={12} color={JOB.sub}>
-              أفضل سلسلة {best} يوم
+              أفضل سلسلة {Math.max(0, ...db.H.map(best))} يوم
             </T>
             <T size={30} w="bold" lh={1.25}>
               العادات
             </T>
           </View>
-          <RoundBtn icon="add" onPress={() => setAdding(true)} label="عادة جديدة" />
+          <RoundBtn icon="add" onPress={sheets.newHabit} label="عادة جديدة" />
         </View>
-        {habits.length === 0 && <JEmpty text="لا توجد عادات بعد." action="أضف عادة" onAction={() => setAdding(true)} />}
+        {db.H.length === 0 && <JEmpty text="لا توجد عادات بعد." action="أضف عادة" onAction={sheets.newHabit} />}
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
-          {habits.map((h, i) => (
+          {db.H.map((h, i) => (
             <Enter key={h.id} i={i} style={{ width: '48%' }}>
-              <HabitCard h={h} color={COLORS[i % COLORS.length]} logs={logs} />
+              <HabitCard h={h} />
             </Enter>
           ))}
         </View>
       </ScrollView>
-      <Sheet visible={adding} onClose={() => setAdding(false)} title="عادة جديدة">
-        <HabitEditor onDone={() => setAdding(false)} />
-      </Sheet>
     </SafeAreaView>
   );
 }
 
-function HabitCard({ h, color, logs }: { h: Row; color: string; logs: Row[] }) {
-  const t = today();
-  const target = h.period === 'weekly' ? 1 : h.target_per_day ?? 1;
-  const mine = logs.filter((l) => l.habit_id === h.id);
-  const count = (d: string) => mine.find((l) => l.date === d)?.count ?? 0;
-  const level = (d: string) => {
-    const c = count(d);
-    return c ? Math.min(4, Math.max(1, Math.ceil((c / target) * 4))) : 0;
-  };
-  let done30 = 0;
-  for (let i = 0; i < 30; i++) if (count(addDays(t, -i)) >= target) done30++;
-  const full = count(t) >= target;
-  const st = habitStreak(h, logs).current;
-  const s = useSharedValue(1);
-  const pop = useAnimatedStyle(() => ({ transform: [{ scale: s.value }] }));
+function HabitCard({ h }: { h: Habit }) {
+  const on = hv(h, today());
+  const s = streak(h);
+  const sc = useSharedValue(1);
+  const pop = useAnimatedStyle(() => ({ transform: [{ scale: sc.value }] }));
   return (
-    <Pressable
-      onPress={() => router.push({ pathname: '/habit/[id]', params: { id: h.id } })}
-      style={{ padding: 12, borderRadius: 22, backgroundColor: color + '1F', borderWidth: 1, borderColor: color + '40', gap: 10 }}
-    >
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+    <Pressable onPress={() => router.push({ pathname: '/habit/[id]', params: { id: h.id } })} style={{ padding: 12, borderRadius: 22, backgroundColor: h.c + '1F', borderWidth: 1, borderColor: h.c + '40', gap: 10 }}>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+        <Ionicons name={h.i as keyof typeof Ionicons.glyphMap} size={15} color={h.c} />
         <T size={14} w="semibold" lines={1} style={{ flex: 1 }}>
-          {h.icon ? `${h.icon} ` : ''}
-          {h.name}
+          {h.n}
         </T>
-        <T size={12} w="semibold" color={color}>
-          {Math.round((done30 / 30) * 100)}%
+        <T size={12} w="semibold" color={h.c}>
+          {month(h)}%
         </T>
       </View>
       <Animated.View style={pop}>
-        <SquareGrid color={color} level={level} />
+        <SquareGrid color={h.c} level={(d) => hv(h, d)} />
       </Animated.View>
       <Pressable
         onPress={() => {
           tap();
-          bumpHabit(h);
-          s.value = withSequence(withSpring(1.06, { damping: 6 }), withSpring(1));
+          logHabit(h.id);
+          sc.value = withSequence(withSpring(1.06, { damping: 6 }), withSpring(1));
         }}
-        style={({ pressed }) => ({ height: 36, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: full ? color + '44' : 'rgba(255,255,255,0.65)', transform: [{ scale: pressed ? 0.95 : 1 }] })}
+        style={({ pressed }) => ({ height: 36, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? h.c + '44' : 'rgba(255,255,255,0.65)', transform: [{ scale: pressed ? 0.95 : 1 }] })}
       >
-        <T size={14} w="bold" color={full ? '#fff' : '#111'}>
-          {full ? `✓ ${st} يوم` : target > 1 && count(t) ? `${count(t)} / ${target}` : 'تسجيل'}
+        <T size={14} w="bold" color={on ? '#fff' : '#111'}>
+          {on ? `✓ ${s} يوم` : 'تسجيل'}
         </T>
       </Pressable>
     </Pressable>

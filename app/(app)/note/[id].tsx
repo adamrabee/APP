@@ -4,31 +4,27 @@ import { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { JEmpty } from '@/components/job';
-import { confirm, T } from '@/components/ui';
-import { get, remove, update, useRows } from '@/lib/db';
+import { Btn } from '@/components/job-sheets';
+import { Chips } from '@/components/task-row';
+import { confirm, T, tap } from '@/components/ui';
+import { delNote, job, NOTE_TAGS, pc, updNote, useJob } from '@/lib/job-store';
 import { font, JOB } from '@/lib/theme';
 
-/** Note editor: autosaves while you type; an untouched empty note is cleaned up on leave. */
+/** Note editor: saves as you type; a note left completely empty is removed on leave. */
 export default function NoteEditor() {
-  const { id, table = 'work_notes' } = useLocalSearchParams<{ id: string; table?: 'notes' | 'work_notes' }>();
-  useRows(table);
-  useRows('subjects');
-  const n = get(table, id);
-  const [title, setTitle] = useState<string>(n?.title ?? '');
-  const [body, setBody] = useState<string>(n?.body ?? '');
-  const latest = useRef({ title, body });
-  latest.current = { title, body };
-  useEffect(() => {
-    setTitle(n?.title ?? '');
-    setBody(n?.body ?? '');
-  }, [n?.id]);
-  // remove a brand-new note left empty
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const db = useJob();
+  const n = db.N.find((x) => x.id === id);
+  const [t, setT] = useState(n?.t ?? '');
+  const [b, setB] = useState(n?.b ?? '');
+  const [saving, setSaving] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(
     () => () => {
-      const v = latest.current;
-      if (!v.title.trim() && !v.body.trim() && get(table, id)) remove(table, id);
+      const x = job().N.find((y) => y.id === id);
+      if (x && !x.t.trim() && !x.b.trim()) delNote(id);
     },
-    [table, id],
+    [id],
   );
   if (!n) {
     return (
@@ -37,51 +33,52 @@ export default function NoteEditor() {
       </SafeAreaView>
     );
   }
-  const save = (patch: { title?: string; body?: string }) => update(table, n.id, { ...patch, updated_at: new Date().toISOString() });
-  const tag = table === 'notes' ? get('subjects', n.subject_id)?.name ?? 'دراسة' : 'عام';
+  const up = (patch: { t?: string; b?: string }) => {
+    updNote(n.id, patch);
+    setSaving(true);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setSaving(false), 400);
+  };
+  const tags = NOTE_TAGS.includes(n.g) ? NOTE_TAGS : [n.g, ...NOTE_TAGS];
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: JOB.bg }} edges={['top']}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 18, paddingVertical: 8 }}>
-        <Pressable onPress={() => router.back()} style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+      <ScrollView contentContainerStyle={{ padding: 18, gap: 10, paddingBottom: 80 }} keyboardShouldPersistTaps="handled">
+        <Pressable onPress={() => router.back()} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start' }}>
           <Ionicons name="chevron-forward" size={16} color={JOB.sub} />
           <T size={13} color={JOB.sub}>
             الملاحظات
           </T>
         </Pressable>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-          <T size={12} color={JOB.em}>
-            {tag} · محفوظ ✓
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+          <View style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, backgroundColor: n.c + '33' }}>
+            <T size={12} w="semibold">
+              {n.g}
+              {n.p ? ` · ${pc(n.p).n}` : ''}
+            </T>
+          </View>
+          <T size={12} color={JOB.sub}>
+            {saving ? 'جارٍ الحفظ…' : 'محفوظ ✓'}
           </T>
-          <Pressable
-            hitSlop={10}
-            onPress={() =>
-              confirm('حذف الملاحظة؟', () => {
-                remove(table, n.id);
-                router.back();
-              })
-            }
-          >
-            <Ionicons name="trash-outline" size={18} color={JOB.rose} />
-          </Pressable>
         </View>
-      </View>
-      <ScrollView contentContainerStyle={{ padding: 18, paddingTop: 6, gap: 8, paddingBottom: 80 }} keyboardShouldPersistTaps="handled">
+        <TextInput value={t} onChangeText={(v) => (setT(v), up({ t: v }))} placeholder="العنوان" placeholderTextColor={JOB.faint} style={{ color: JOB.text, fontFamily: font.bold, fontSize: 24, textAlign: 'right', paddingVertical: 4 }} />
         <TextInput
-          value={title}
-          onChangeText={(v) => (setTitle(v), save({ title: v }))}
-          placeholder="العنوان"
-          placeholderTextColor={JOB.faint}
-          style={{ color: JOB.text, fontFamily: font.bold, fontSize: 26, textAlign: 'right', paddingVertical: 6 }}
-        />
-        <TextInput
-          value={body}
-          onChangeText={(v) => (setBody(v), save({ body: v }))}
-          placeholder="اكتب هنا…"
+          value={b}
+          onChangeText={(v) => (setB(v), up({ b: v }))}
+          placeholder="ابدأ الكتابة"
           placeholderTextColor={JOB.faint}
           multiline
-          autoFocus={!n.title && !n.body}
-          style={{ minHeight: 420, color: JOB.text, fontFamily: font.regular, fontSize: 16, lineHeight: 28, textAlign: 'right', textAlignVertical: 'top' }}
+          autoFocus={!n.t && !n.b}
+          style={{ minHeight: 320, color: JOB.text, fontFamily: font.regular, fontSize: 16, lineHeight: 28, textAlign: 'right', textAlignVertical: 'top' }}
         />
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <Pressable onPress={() => (tap(), updNote(n.id, { pin: n.pin ? 0 : 1 }))} style={{ width: 38, height: 34, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: n.pin ? JOB.text : 'rgba(255,255,255,0.07)' }}>
+            <Ionicons name={n.pin ? 'pin' : 'pin-outline'} size={16} color={n.pin ? '#000' : JOB.text} />
+          </Pressable>
+          <View style={{ flex: 1 }}>
+            <Chips wrap={false} opts={tags.map((g) => [g, `#${g}`] as [string, string])} value={n.g} onPick={(g) => updNote(n.id, { g, c: g === 'فكرة' ? '#A3E635' : n.c })} />
+          </View>
+        </View>
+        <Btn danger icon="trash-outline" text="حذف الملاحظة" onPress={() => confirm('حذف هذه الملاحظة؟', () => (delNote(n.id), router.back()))} />
       </ScrollView>
     </SafeAreaView>
   );
