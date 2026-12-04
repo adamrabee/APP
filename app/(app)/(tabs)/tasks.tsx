@@ -1,158 +1,151 @@
-import { router } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, View } from 'react-native';
-import { HabitEditor } from '@/components/habit-editor';
-import { Btn, Card, Check, Chips, Empty, Field, ListRow, Row, Screen, Section, Segmented, Sheet, T, Tag } from '@/components/ui';
-import { bumpHabit, toggleTask } from '@/lib/actions';
-import { shortLabel, today, addDays } from '@/lib/dates';
-import { insert, useQuery, useRows } from '@/lib/db';
-import { categoryLabel, habitDueOn, habitStreak } from '@/lib/logic';
-import { useTheme } from '@/lib/theme';
+import { Pressable, ScrollView, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Enter, Glow, JEmpty, MONTHS, RoundBtn, WEEK_LETTERS } from '@/components/job';
+import { useSheets } from '@/components/job-sheets';
+import { Chips, TaskRow } from '@/components/task-row';
+import { T, tap } from '@/components/ui';
+import { parseYmd, today, weekdayNames } from '@/lib/dates';
+import { toM, useJob, type Status, type Task } from '@/lib/job-store';
+import { JOB } from '@/lib/theme';
 
+type View_ = 'list' | 'kanban' | 'cal';
+const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+/** Tasks: List (today / upcoming / done), Kanban (to do / in progress / done) and a month calendar. */
 export default function Tasks() {
-  const [tab, setTab] = useState<'tasks' | 'habits'>('tasks');
-  return (
-    <Screen title="المهام والعادات">
-      <Segmented value={tab} onChange={setTab} options={[{ label: 'المهام', value: 'tasks' }, { label: 'العادات', value: 'habits' }]} />
-      {tab === 'tasks' ? <TaskLists /> : <Habits />}
-    </Screen>
-  );
-}
+  const db = useJob();
+  const sheets = useSheets();
+  const [v, setV] = useState<View_>('list');
+  const [sday, setSday] = useState(today());
+  const t = today();
+  const all = db.T.filter((x) => x.k === 'task').sort((a, b) => a.d - b.d || a.date.localeCompare(b.date) || (toM(a.tm) || 9999) - (toM(b.tm) || 9999));
+  const open = all.filter((x) => !x.d).length;
 
-function dueLabel(due: string | null, d: string) {
-  if (!due) return '';
-  if (due === addDays(d, -1)) return 'أمس';
-  if (due === d) return 'اليوم';
-  if (due === addDays(d, 1)) return 'بكرة';
-  return shortLabel(due);
-}
-
-function TaskLists() {
-  const { c } = useTheme();
-  const [filter, setFilter] = useState<string>('all');
-  const [showDone, setShowDone] = useState(false);
-  const [title, setTitle] = useState('');
-  const d = today();
-  const tasks = useQuery(
-    'tasks',
-    (t) => !t.parent_id && (showDone ? !!t.done_at : !t.done_at) && (filter === 'all' || t.category === filter),
-    (a, b) => (a.due_date ?? '9999').localeCompare(b.due_date ?? '9999') || (a.sort_order ?? 0) - (b.sort_order ?? 0),
-    [filter, showDone],
-  );
-  const subs = useRows('tasks');
-  const groups = showDone
-    ? [{ key: 'done', label: 'خلصت', color: c.sub, list: tasks }]
-    : [
-        { key: 'late', label: 'متأخرة', color: c.danger, list: tasks.filter((t) => t.due_date && t.due_date < d) },
-        { key: 'today', label: 'اليوم', color: c.text, list: tasks.filter((t) => t.due_date === d) },
-        { key: 'later', label: 'الجاي', color: c.text, list: tasks.filter((t) => t.due_date && t.due_date > d) },
-        { key: 'none', label: 'بدون موعد', color: c.sub, list: tasks.filter((t) => !t.due_date) },
-      ];
-  const add = () => {
-    if (!title.trim()) return;
-    insert('tasks', { title: title.trim(), category: filter === 'all' ? 'personal' : filter, due_date: d });
-    setTitle('');
-  };
   return (
-    <View style={{ gap: 18 }}>
-      <Chips value={filter} onChange={setFilter} options={[{ label: 'الكل', value: 'all' }, ...Object.entries(categoryLabel).map(([value, label]) => ({ label, value }))]} />
-      <Row>
-        <View style={{ flex: 1 }}>
-          <Field placeholder="مهمة جديدة لليوم…" value={title} onChangeText={setTitle} onSubmitEditing={add} returnKeyType="done" />
+    <SafeAreaView style={{ flex: 1, backgroundColor: JOB.bg }} edges={['top']}>
+      <Glow strength={0.55} />
+      <ScrollView contentContainerStyle={{ padding: 18, paddingBottom: 170, gap: 12 }} showsVerticalScrollIndicator={false}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+          <View>
+            <T size={12} color={JOB.sub}>
+              {open} مفتوحة · {all.length - open} منجزة
+            </T>
+            <T size={30} w="bold" lh={1.25}>
+              المهام
+            </T>
+          </View>
+          <RoundBtn icon="add" onPress={() => sheets.newTask()} label="مهمة جديدة" />
         </View>
-        <Btn title="أضف" small onPress={add} />
-      </Row>
-      {tasks.length === 0 && (
-        <Card>
-          <Empty text={showDone ? 'لسه ما خلصتش مهام.' : 'مفيش مهام هنا.'} mood="calm" />
-        </Card>
-      )}
-      {groups.map(
-        (g) =>
-          g.list.length > 0 && (
-            <View key={g.key} style={{ gap: 8 }}>
-              <T size={14} w="semibold" color={g.color}>
-                {g.label}
-              </T>
-              <Card list>
-                {g.list.map((t, i) => {
-                  const kids = subs.filter((s) => s.parent_id === t.id);
-                  const meta = [dueLabel(t.due_date, d), t.due_time?.slice(0, 5), t.repeat_rule ? '🔁' : null, kids.length ? `${kids.filter((k) => k.done_at).length}/${kids.length}` : null].filter(Boolean).join(' · ');
-                  return (
-                    <ListRow key={t.id} minHeight={54} last={i === g.list.length - 1} onPress={() => router.push({ pathname: '/task/[id]', params: { id: t.id } })}>
-                      <Check on={!!t.done_at} onPress={() => toggleTask(t)} />
-                      <T w="medium" style={{ flex: 1 }} strike={!!t.done_at}>
-                        {t.title}
-                      </T>
-                      {filter === 'all' && t.category !== 'personal' ? <Tag text={categoryLabel[t.category]} category={t.category} /> : null}
-                      {meta ? (
-                        <T size={12} sub>
-                          {meta}
-                        </T>
-                      ) : null}
-                    </ListRow>
-                  );
-                })}
-              </Card>
-            </View>
-          ),
-      )}
-      <Btn kind="link" small title={showDone ? 'عرض المفتوحة' : 'عرض اللي خلصت'} onPress={() => setShowDone(!showDone)} />
-    </View>
+        <Chips<View_> opts={[['list', 'قائمة'], ['kanban', 'كانبان'], ['cal', 'تقويم']]} value={v} onPick={setV} />
+
+        {v === 'list' &&
+          (all.length ? (
+            (
+              [
+                ['اليوم', (x: Task) => !x.d && x.date <= t],
+                ['القادمة', (x: Task) => !x.d && x.date > t],
+                ['منجزة', (x: Task) => !!x.d],
+              ] as const
+            ).map(([g, f]) => {
+              const ls = all.filter(f);
+              return ls.length ? (
+                <View key={g} style={{ gap: 10 }}>
+                  <T size={13} w="semibold" color={JOB.sub} style={{ marginTop: 8 }}>
+                    {g} · {ls.length}
+                  </T>
+                  {ls.map((x, i) => (
+                    <Enter key={x.id} i={Math.min(i, 8)}>
+                      <TaskRow t={x} showDate />
+                    </Enter>
+                  ))}
+                </View>
+              ) : null;
+            })
+          ) : (
+            <JEmpty text="لا توجد مهام بعد." action="أضف مهمة" onAction={() => sheets.newTask()} />
+          ))}
+
+        {v === 'kanban' && (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12 }}>
+            {(
+              [
+                ['todo', 'للتنفيذ'],
+                ['doing', 'قيد التنفيذ'],
+                ['done', 'تم'],
+              ] as [Status, string][]
+            ).map(([s, l]) => {
+              const ls = all.filter((x) => x.st === s);
+              return (
+                <View key={s} style={{ width: 290, gap: 10 }}>
+                  <T size={13} w="semibold" color={JOB.sub} style={{ marginTop: 4 }}>
+                    {l} · {ls.length}
+                  </T>
+                  {ls.length ? ls.map((x) => <TaskRow key={x.id} t={x} showDate />) : <JEmpty text="فارغ" />}
+                </View>
+              );
+            })}
+          </ScrollView>
+        )}
+
+        {v === 'cal' && <MonthView sday={sday} setSday={setSday} />}
+      </ScrollView>
+    </SafeAreaView>
   );
 }
 
-function Habits() {
-  const { c } = useTheme();
-  const [editing, setEditing] = useState(false);
-  const habits = useQuery('habits', (h) => !h.archived, (a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
-  const logs = useRows('habit_logs');
-  const d = today();
+function MonthView({ sday, setSday }: { sday: string; setSday: (d: string) => void }) {
+  const db = useJob();
+  const d0 = parseYmd(sday);
+  const Y = d0.getFullYear();
+  const M = d0.getMonth();
+  const lead = (new Date(Y, M, 1).getDay() + 6) % 7; // weeks start Monday
+  const n = new Date(Y, M + 1, 0).getDate();
+  const cells: (string | null)[] = [...Array(lead).fill(null), ...Array.from({ length: n }, (_, i) => iso(new Date(Y, M, i + 1)))];
+  const items = db.T.filter((x) => x.date === sday).sort((a, b) => (toM(a.tm) || 9999) - (toM(b.tm) || 9999));
+  const heads = [1, 2, 3, 4, 5, 6, 0].map((i) => WEEK_LETTERS[i]);
   return (
-    <View style={{ gap: 18 }}>
-      <Btn title="عادة جديدة" icon="add" onPress={() => setEditing(true)} />
-      {habits.length === 0 && (
-        <Card>
-          <Empty text="مفيش عادات لسه. ابدأ بعادة واحدة صغيرة." mood="calm" />
-        </Card>
-      )}
-      {(['general', 'me'] as const).map((g) => {
-        const list = habits.filter((h) => (h.group ?? 'general') === g);
-        if (!list.length) return null;
-        return (
-          <Section key={g} title={g === 'me' ? 'عادات for me' : 'العادات'} titleSize={14}>
-            <Card list>
-              {list.map((h, i) => {
-                const s = habitStreak(h, logs);
-                const due = habitDueOn(h, d, logs);
-                const cnt = logs.find((l) => l.habit_id === h.id && l.date === d)?.count ?? 0;
-                const target = h.period === 'weekly' ? 1 : h.target_per_day ?? 1;
-                return (
-                  <ListRow key={h.id} last={i === list.length - 1} onPress={() => router.push({ pathname: '/habit/[id]', params: { id: h.id } })}>
-                    <Pressable onPress={() => bumpHabit(h)} hitSlop={8} style={{ width: 34, height: 34, borderRadius: 17, borderWidth: 3, borderColor: cnt >= target ? c.primary : c.track, backgroundColor: cnt >= target ? c.primary : c.card, alignItems: 'center', justifyContent: 'center' }}>
-                      <T size={11} w="bold" color={cnt >= target ? '#FFFFFF' : c.primary}>
-                        {cnt >= target ? '✓' : cnt || ''}
-                      </T>
-                    </Pressable>
-                    <View style={{ flex: 1 }}>
-                      <T w="medium">{h.name}</T>
-                      <T size={12} sub>
-                        {due ? (target > 1 ? `${cnt} / ${target} النهارده` : 'النهارده') : 'مش مطلوبة النهارده'}
-                      </T>
-                    </View>
-                    <T size={12} w="medium" sub>
-                      🔥 {s.current} · الأطول {s.longest}
+    <View style={{ gap: 12 }}>
+      <View style={{ padding: 14, borderRadius: 22, backgroundColor: JOB.card, borderWidth: 1, borderColor: 'rgba(255,255,255,0.06)', gap: 10 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+          <T size={16} w="bold">
+            {MONTHS[M]} {Y}
+          </T>
+          <View style={{ flexDirection: 'row', gap: 6 }}>
+            <RoundBtn icon="chevron-forward" size={32} onPress={() => setSday(iso(new Date(Y, M - 1, 1)))} label="الشهر السابق" />
+            <RoundBtn icon="chevron-back" size={32} onPress={() => setSday(iso(new Date(Y, M + 1, 1)))} label="الشهر التالي" />
+          </View>
+        </View>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+          {heads.map((h, i) => (
+            <View key={'h' + i} style={{ width: `${100 / 7}%`, alignItems: 'center', paddingVertical: 4 }}>
+              <T size={11} color={JOB.faint}>
+                {h}
+              </T>
+            </View>
+          ))}
+          {cells.map((d, i) => {
+            const on = d === sday;
+            const mk = d && db.T.some((x) => x.date === d);
+            return (
+              <Pressable key={i} disabled={!d} onPress={() => d && (tap(), setSday(d))} style={{ width: `${100 / 7}%`, aspectRatio: 1, alignItems: 'center', justifyContent: 'center' }}>
+                {d && (
+                  <View style={{ width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? JOB.em : d === today() ? 'rgba(255,255,255,0.08)' : 'transparent' }}>
+                    <T size={14} w={on ? 'bold' : 'medium'} color={on ? '#06120c' : JOB.text}>
+                      {parseYmd(d).getDate()}
                     </T>
-                  </ListRow>
-                );
-              })}
-            </Card>
-          </Section>
-        );
-      })}
-      <Sheet visible={editing} onClose={() => setEditing(false)} title="عادة جديدة">
-        <HabitEditor onDone={() => setEditing(false)} />
-      </Sheet>
+                    {mk && !on && <View style={{ position: 'absolute', bottom: 4, width: 4, height: 4, borderRadius: 2, backgroundColor: JOB.em }} />}
+                  </View>
+                )}
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
+      <T size={13} w="semibold" color={JOB.sub}>
+        {weekdayNames[d0.getDay()]} {d0.getDate()}
+      </T>
+      {items.length ? items.map((x) => <TaskRow key={x.id} t={x} />) : <JEmpty text="لا شيء في هذا اليوم." />}
     </View>
   );
 }

@@ -1,15 +1,12 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router, Tabs, usePathname } from 'expo-router';
-import { useEffect } from 'react';
 import { Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { T, tap, type IconName } from '@/components/ui';
-import { useRows } from '@/lib/db';
-import { rescheduleAll } from '@/lib/notify';
+import { useSheets } from '@/components/job-sheets';
 import { JOB } from '@/lib/theme';
 
 // JOB navigation: Home, Tasks, Projects, Habits, Calendar, Notes.
-// Work, Study and "me" stay as screens, reached from the ≡ menu.
 type Href = '/' | '/tasks' | '/projects' | '/habits' | '/calendar' | '/notes';
 const tabs: { name: string; title: string; icon: IconName; on: IconName; href: Href }[] = [
   { name: 'index', title: 'الرئيسية', icon: 'home-outline', on: 'home', href: '/' },
@@ -19,18 +16,12 @@ const tabs: { name: string; title: string; icon: IconName; on: IconName; href: H
   { name: 'calendar', title: 'التقويم', icon: 'calendar-outline', on: 'calendar', href: '/calendar' },
   { name: 'notes', title: 'الملاحظات', icon: 'document-text-outline', on: 'document-text', href: '/notes' },
 ];
-const hidden = ['work', 'study', 'me'];
-
 export default function TabsLayout() {
-  useNotificationsSync();
   return (
     <View style={{ flex: 1, backgroundColor: JOB.bg }}>
       <Tabs screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: JOB.bg } }} tabBar={(p: any) => <TabBar {...p} />}>
         {tabs.map((t) => (
           <Tabs.Screen key={t.name} name={t.name} options={{ title: t.title }} />
-        ))}
-        {hidden.map((n) => (
-          <Tabs.Screen key={n} name={n} options={{ href: null }} />
         ))}
       </Tabs>
       <Fab />
@@ -91,12 +82,12 @@ function Fab() {
   const insets = useSafeAreaInsets();
   const path = usePathname();
   const home = path === '/';
+  const sheets = useSheets();
   return (
     <Pressable
       accessibilityLabel="إضافة سريعة"
       onPress={() => {
-        tap();
-        router.push('/quick-add');
+        sheets.quick();
       }}
       style={({ pressed }) => ({
         position: 'absolute',
@@ -119,19 +110,4 @@ function Fab() {
       <Ionicons name="add" size={24} color="#FFFFFF" />
     </Pressable>
   );
-}
-
-/** Keep local notifications in step with the data they depend on. */
-function useNotificationsSync() {
-  const settings = useRows('notification_settings');
-  const habits = useRows('habits');
-  const tasks = useRows('tasks');
-  const subjects = useRows('subjects');
-  const slots = useRows('study_slots');
-  const products = useRows('products');
-  const profile = useRows('profiles');
-  useEffect(() => {
-    const t = setTimeout(() => rescheduleAll().catch(() => {}), 1500);
-    return () => clearTimeout(t);
-  }, [settings, habits, tasks, subjects, slots, products, profile]);
 }

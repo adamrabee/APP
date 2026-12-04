@@ -1,113 +1,105 @@
+import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
-import { Pressable, View } from 'react-native';
-import { HabitEditor } from '@/components/habit-editor';
-import { Btn, Card, confirm, Empty, IconBtn, Row, Screen, SectionTitle, Sheet, Stat, T } from '@/components/ui';
-import { bumpHabit } from '@/lib/actions';
-import { addDays, monthStart, parseYmd, today, ymd } from '@/lib/dates';
-import { get, remove, update, useRows } from '@/lib/db';
-import { habitDoneDates, habitDueOn, habitStreak } from '@/lib/logic';
-import { useTheme } from '@/lib/theme';
+import { Pressable, ScrollView, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Enter, JEmpty, WEEK_LETTERS } from '@/components/job';
+import { Btn } from '@/components/job-sheets';
+import { dlab } from '@/components/task-row';
+import { confirm, T, tap } from '@/components/ui';
+import { addDays, parseYmd, today, weekStart } from '@/lib/dates';
+import { best, delHabit, hv, logHabit, month, streak, useJob } from '@/lib/job-store';
+import { JOB } from '@/lib/theme';
 
-/** Habit details with streak (T-05) and a monthly squares map (T-06). */
+/** Habit detail: 5-week grid you can tap to log any day, streaks and this week. */
 export default function HabitDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { c } = useTheme();
-  useRows('habits');
-  const logs = useRows('habit_logs');
-  const h = get('habits', id);
-  const [edit, setEdit] = useState(false);
-  const [month, setMonth] = useState(monthStart());
+  const db = useJob();
+  const h = db.H.find((x) => x.id === id);
   if (!h) {
     return (
-      <Screen back="المهام" title="عادة">
-        <Empty text="العادة دي اتحذفت." mood="sad" />
-      </Screen>
+      <SafeAreaView style={{ flex: 1, backgroundColor: JOB.bg, padding: 20 }}>
+        <JEmpty text="العادة غير موجودة." action="رجوع" onAction={() => router.back()} />
+      </SafeAreaView>
     );
   }
-  const s = habitStreak(h, logs);
-  const done = new Set(habitDoneDates(h, logs));
-  const partial = new Set(logs.filter((l) => l.habit_id === h.id).map((l) => l.date));
-  const first = parseYmd(month);
-  const daysInMonth = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
-  const lead = (first.getDay() + 1) % 7; // weeks start Saturday
-  const cells = [...Array(lead).fill(null), ...Array.from({ length: daysInMonth }, (_, i) => addDays(month, i))];
-  const monthDone = cells.filter((x) => x && done.has(x)).length;
-  const monthDue = cells.filter((x) => x && x <= today() && habitDueOn(h, x, logs)).length;
-  const shift = (n: number) => {
-    const d = parseYmd(month);
-    d.setMonth(d.getMonth() + n);
-    setMonth(ymd(d).slice(0, 7) + '-01');
-  };
-
+  const t = today();
+  const g = Array.from({ length: 35 }, (_, i) => addDays(t, i - 34));
+  const rows = [0, 1, 2, 3, 4].map((r) => g.slice(r * 7, r * 7 + 7));
+  const ws = weekStart(t);
   return (
-    <Screen
-      back
-      title={h.name}
-      right={
-        <Row gap={2}>
-          <IconBtn name="create-outline" onPress={() => setEdit(true)} />
-          <IconBtn name="archive-outline" onPress={() => confirm('تأرشف العادة دي؟ (السجل بيفضل محفوظ)', () => (update('habits', h.id, { archived: true }), router.back()))} />
-          <IconBtn name="trash-outline" onPress={() => confirm('تحذف العادة وكل سجلها؟', () => (remove('habits', h.id, [['habit_logs', 'habit_id']]), router.back()))} />
-        </Row>
-      }
-    >
-      <Row>
-        <Stat label="السلسلة الحالية" value={`🔥 ${s.current}`} />
-        <Stat label="أطول سلسلة" value={s.longest} />
-        <Stat label="الشهر ده" value={`${monthDone}/${monthDue || 0}`} />
-      </Row>
-      <Btn title="سجّل النهارده" icon="checkmark" onPress={() => bumpHabit(h)} />
-
-      <SectionTitle>الخريطة الشهرية</SectionTitle>
-      <Card>
-        <Row>
-          <IconBtn name="chevron-forward" onPress={() => shift(-1)} />
-          <T w="semibold" center style={{ flex: 1 }}>
-            {first.toLocaleDateString('ar', { month: 'long', year: 'numeric' })}
+    <SafeAreaView style={{ flex: 1, backgroundColor: JOB.bg }} edges={['top']}>
+      <ScrollView contentContainerStyle={{ padding: 18, paddingBottom: 80, gap: 12 }}>
+        <Pressable onPress={() => router.back()} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start' }}>
+          <Ionicons name="chevron-forward" size={16} color={JOB.sub} />
+          <T size={13} color={JOB.sub}>
+            العادات
           </T>
-          <IconBtn name="chevron-back" onPress={() => shift(1)} />
-        </Row>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-          {['س', 'ح', 'ن', 'ث', 'ر', 'خ', 'ج'].map((x) => (
-            <View key={x} style={{ width: `${100 / 7}%`, alignItems: 'center', paddingVertical: 4 }}>
-              <T size={11} faint>
-                {x}
+        </Pressable>
+        <Enter i={0}>
+          <View style={{ padding: 18, borderRadius: 26, backgroundColor: h.c + '1F', borderWidth: 1, borderColor: h.c + '40', gap: 16 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <Ionicons name={h.i as keyof typeof Ionicons.glyphMap} size={24} color={h.c} />
+              <T size={26} w="bold">
+                {h.n}
               </T>
             </View>
-          ))}
-          {cells.map((x, i) => {
-            const isDone = x && done.has(x);
-            const isPartial = x && !isDone && partial.has(x);
-            const due = x && habitDueOn(h, x, logs);
-            return (
-              <View key={i} style={{ width: `${100 / 7}%`, padding: 3 }}>
-                {x ? (
-                  <Pressable
-                    onPress={() => x <= today() && bumpHabit(h, x)}
-                    style={{
-                      aspectRatio: 1,
-                      borderRadius: 8,
-                      backgroundColor: isDone ? c.ink : isPartial ? c.primarySoft : due ? c.bg : 'transparent',
-                      borderWidth: x === today() ? 1.5 : 0,
-                      borderColor: c.primary,
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                    }}
-                  >
-                    <T size={11} color={isDone ? c.onInk : c.sub}>
-                      {parseYmd(x).getDate()}
-                    </T>
-                  </Pressable>
-                ) : null}
-              </View>
-            );
-          })}
-        </View>
-      </Card>
-      <Sheet visible={edit} onClose={() => setEdit(false)} title="تعديل العادة">
-        <HabitEditor habit={h} onDone={() => setEdit(false)} />
-      </Sheet>
-    </Screen>
+            <View style={{ gap: 6 }}>
+              {rows.map((r, ri) => (
+                <View key={ri} style={{ flexDirection: 'row', gap: 6 }}>
+                  {r.map((d) => {
+                    const lv = hv(h, d);
+                    return (
+                      <Pressable
+                        key={d}
+                        accessibilityLabel={dlab(d)}
+                        onPress={() => (tap(), logHabit(h.id, d))}
+                        style={{ flex: 1, aspectRatio: 1, borderRadius: 8, backgroundColor: lv ? h.c : 'rgba(255,255,255,0.06)', opacity: lv ? [0, 0.38, 0.62, 0.85, 1][lv] : 1, borderWidth: d === t ? 2 : 0, borderColor: '#fff' }}
+                      />
+                    );
+                  })}
+                </View>
+              ))}
+            </View>
+            <T size={12} color={JOB.sub}>
+              اضغط أي مربع لتسجيل ذلك اليوم أو إلغائه.
+            </T>
+          </View>
+        </Enter>
+        <Enter i={1} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
+          <Stat big={String(streak(h))} label="سلسلة حالية" />
+          <Stat big={String(best(h))} label="أفضل سلسلة" />
+          <Stat big={`${month(h)}%`} label="آخر 30 يوم" />
+          <View style={{ width: '47.5%', padding: 16, borderRadius: 22, backgroundColor: JOB.card, borderWidth: 1, borderColor: 'rgba(255,255,255,0.06)', gap: 8 }}>
+            <View style={{ flexDirection: 'row', gap: 4 }}>
+              {Array.from({ length: 7 }, (_, i) => addDays(ws, i)).map((d) => (
+                <View key={d} style={{ flex: 1, alignItems: 'center', gap: 6 }}>
+                  <T size={11} color={JOB.sub}>
+                    {WEEK_LETTERS[parseYmd(d).getDay()]}
+                  </T>
+                  <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: hv(h, d) ? h.c : '#333' }} />
+                </View>
+              ))}
+            </View>
+            <T size={12} color={JOB.sub}>
+              هذا الأسبوع
+            </T>
+          </View>
+        </Enter>
+        <Btn danger icon="trash-outline" text="حذف العادة" onPress={() => confirm('حذف هذه العادة وسجلها؟', () => (delHabit(h.id), router.back()))} />
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+function Stat({ big, label }: { big: string; label: string }) {
+  return (
+    <View style={{ width: '47.5%', padding: 16, borderRadius: 22, backgroundColor: JOB.card, borderWidth: 1, borderColor: 'rgba(255,255,255,0.06)', gap: 2 }}>
+      <T size={34} w="semibold" lh={1.2}>
+        {big}
+      </T>
+      <T size={12} color={JOB.sub}>
+        {label}
+      </T>
+    </View>
   );
 }

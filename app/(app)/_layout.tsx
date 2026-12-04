@@ -1,12 +1,21 @@
 import { Stack } from 'expo-router';
-import { useTheme } from '@/lib/theme';
+import { useEffect, useState } from 'react';
+import { SheetsProvider } from '@/components/job-sheets';
+import { loadJob } from '@/lib/job-store';
+import { JOB } from '@/lib/theme';
 
 export default function AppLayout() {
-  const { c } = useTheme();
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    loadJob().then(() => setReady(true));
+  }, []);
+  if (!ready) return null;
   return (
-    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg } }}>
-      <Stack.Screen name="(tabs)" />
-      <Stack.Screen name="quick-add" options={{ presentation: 'transparentModal', animation: 'fade' }} />
-    </Stack>
+    <SheetsProvider>
+      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: JOB.bg } }}>
+        <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="focus" options={{ presentation: 'fullScreenModal', animation: 'fade' }} />
+      </Stack>
+    </SheetsProvider>
   );
 }
