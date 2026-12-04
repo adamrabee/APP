@@ -35,37 +35,67 @@ const light = {
   },
 };
 
+// JOB — premium dark (the default look of the app).
 const dark: typeof light = {
-  bg: '#0E100F',
-  card: '#1B1E1C',
-  text: '#F2F2EF',
-  sub: '#9BA19C',
+  bg: '#080A09',
+  card: '#171B18',
+  text: '#F4F6F3',
+  sub: '#929A94',
   sub2: '#B9BEB9',
-  faint: '#6A706B',
-  line: '#2A2E2B',
-  border: '#2F3431',
-  track: '#3A3F3B',
-  seg: '#232724',
-  input: '#151816',
-  primary: '#7FA98E',
-  primaryDark: '#A9C0B1',
-  primarySoft: '#243029',
-  doneBg: '#1E2A22',
-  doneBorder: '#2E4034',
-  ink: '#F2F2EF',
-  onInk: '#0E100F',
-  danger: '#E08A76',
-  warn: '#D9B46A',
+  faint: '#626B64',
+  line: '#232825',
+  border: '#262B28',
+  track: '#2E3430',
+  seg: '#1D231F',
+  input: '#101311',
+  primary: '#34D399',
+  primaryDark: '#6EE7B7',
+  primarySoft: '#13291F',
+  doneBg: '#13291F',
+  doneBorder: '#1E4532',
+  ink: '#F4F6F3',
+  onInk: '#080A09',
+  danger: '#FB7185',
+  warn: '#F59E0B',
   acc: {
-    study: { fg: '#8FB4DC', dark: '#B5CDE8', bg: '#1C2633', bar: '#5E8CC0' },
-    work: { fg: '#A99BE0', dark: '#C4BAEC', bg: '#24213A', bar: '#8576C4' },
-    health: { fg: '#E0A48C', dark: '#EBC0AE', bg: '#2E201B', bar: '#C9704F' },
-    me: { fg: '#D69AB7', dark: '#E6BCD0', bg: '#2E1F27', bar: '#B5658C' },
-    worship: { fg: '#D9B46A', dark: '#E6CB93', bg: '#2C2619', bar: '#C9A050' },
-    green: { fg: '#A9C0B1', dark: '#C5D6CB', bg: '#243029', bar: '#7FA98E' },
-    neutral: { fg: '#B9BEB9', dark: '#B9BEB9', bg: '#2A2E2B', bar: '#9BA19C' },
+    study: { fg: '#7FB0F5', dark: '#B5CDE8', bg: '#14213A', bar: '#3B82F6' },
+    work: { fg: '#C4B5FD', dark: '#DDD6FE', bg: '#221D38', bar: '#A78BFA' },
+    health: { fg: '#FDA4AF', dark: '#FECDD3', bg: '#2E1A1F', bar: '#FB7185' },
+    me: { fg: '#F9A8D4', dark: '#FBCFE8', bg: '#2E1A27', bar: '#EC4899' },
+    worship: { fg: '#FCD34D', dark: '#FDE68A', bg: '#2C2412', bar: '#F59E0B' },
+    green: { fg: '#6EE7B7', dark: '#A7F3D0', bg: '#13291F', bar: '#34D399' },
+    neutral: { fg: '#B9BEB9', dark: '#B9BEB9', bg: '#1D231F', bar: '#929A94' },
   },
 };
+
+/** JOB accent colours (emerald, lime, blue, violet, amber, orange, rose). */
+export const JOB = {
+  bg: '#080A09',
+  bg2: '#101311',
+  card: '#171B18',
+  elevated: '#1D231F',
+  text: '#F4F6F3',
+  sub: '#929A94',
+  faint: '#626B64',
+  em: '#34D399',
+  lime: '#A3E635',
+  blue: '#3B82F6',
+  violet: '#A78BFA',
+  amber: '#F59E0B',
+  orange: '#FB923C',
+  rose: '#FB7185',
+  red: '#FF453A',
+};
+
+/** Gradient sets for project cards: [light, deep, ink, accent]. */
+export const PROJECT_GRADIENTS: [string, string, string, string][] = [
+  ['#2de6a4', '#0e9a6b', '#04271a', '#34D399'],
+  ['#a98bff', '#6232e0', '#ffffff', '#A78BFA'],
+  ['#38b6ff', '#1763e6', '#ffffff', '#3B82F6'],
+  ['#ffdd3a', '#f5a300', '#2b1d00', '#F59E0B'],
+  ['#3ef0e2', '#0a93b4', '#032a30', '#22D3EE'],
+  ['#ff8aa0', '#e0335a', '#ffffff', '#FB7185'],
+];
 
 export type Palette = typeof light;
 export type Accent = keyof Palette['acc'];
@@ -85,13 +115,13 @@ export const radius = { sm: 11, md: 14, lg: 20, xl: 24, pill: 999 };
 export const categoryAccent: Record<string, Accent> = { study: 'study', work: 'work', health: 'health', personal: 'green', me: 'me' };
 
 type Ctx = { mode: Mode; c: Palette; setMode: (m: Mode) => void };
-const ThemeCtx = createContext<Ctx>({ mode: 'light', c: light, setMode: () => {} });
+const ThemeCtx = createContext<Ctx>({ mode: 'dark', c: dark, setMode: () => {} });
 const KEY = 'me.theme';
 
 export function AppThemeProvider({ children }: { children: ReactNode }) {
-  const [mode, setModeState] = useState<Mode>('light');
+  const [mode, setModeState] = useState<Mode>('dark');
   useEffect(() => {
-    AsyncStorage.getItem(KEY).then((v) => v === 'dark' && setModeState('dark')).catch(() => {});
+    AsyncStorage.getItem(KEY).then((v) => v === 'light' && setModeState('light')).catch(() => {});
   }, []);
   const value = useMemo<Ctx>(
     () => ({
