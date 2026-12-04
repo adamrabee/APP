@@ -2,7 +2,7 @@ import type { Session } from '@supabase/supabase-js';
 import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { getUserId, resetSession, setUser } from './db';
+import { getUserId, resetSession, setUser, UI_PREVIEW } from './db';
 import { supabase } from './supabase';
 
 type Ctx = { session: Session | null; ready: boolean };
@@ -15,6 +15,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
+    if (UI_PREVIEW) {
+      setUser('ui-preview').then(() => {
+        setSession({ user: { id: 'ui-preview' } } as Session);
+        setReady(true);
+      });
+      return;
+    }
     supabase.auth.getSession().then(async ({ data }) => {
       await setUser(data.session?.user.id ?? null);
       setSession(data.session);

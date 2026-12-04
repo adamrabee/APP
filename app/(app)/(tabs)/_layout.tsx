@@ -1,29 +1,36 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router, Tabs, usePathname } from 'expo-router';
 import { useEffect } from 'react';
-import { Image, Pressable, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { T, tap } from '@/components/ui';
+import { T, tap, type IconName } from '@/components/ui';
 import { useRows } from '@/lib/db';
 import { rescheduleAll } from '@/lib/notify';
-import { useTheme } from '@/lib/theme';
+import { JOB } from '@/lib/theme';
 
-// 3D tab icons from the design: soft white when idle, black tile when active.
-const tabs = [
-  { name: 'index', title: 'اليوم', icon: require('@/assets/design/tab-today.png'), on: require('@/assets/design/tab-today-on.png') },
-  { name: 'tasks', title: 'المهام', icon: require('@/assets/design/tab-tasks.png'), on: require('@/assets/design/tab-tasks-on.png') },
-  { name: 'work', title: 'الشغل', icon: require('@/assets/design/tab-work.png'), on: require('@/assets/design/tab-work-on.png') },
-  { name: 'study', title: 'المذاكرة', icon: require('@/assets/design/tab-study.png'), on: require('@/assets/design/tab-study-on.png') },
-  { name: 'me', title: 'me', icon: require('@/assets/design/tab-me.png'), on: require('@/assets/design/tab-me-on.png') },
+// JOB navigation: Home, Tasks, Projects, Habits, Calendar, Notes.
+// Work, Study and "me" stay as screens, reached from the ≡ menu.
+type Href = '/' | '/tasks' | '/projects' | '/habits' | '/calendar' | '/notes';
+const tabs: { name: string; title: string; icon: IconName; on: IconName; href: Href }[] = [
+  { name: 'index', title: 'الرئيسية', icon: 'home-outline', on: 'home', href: '/' },
+  { name: 'tasks', title: 'المهام', icon: 'checkbox-outline', on: 'checkbox', href: '/tasks' },
+  { name: 'projects', title: 'المشاريع', icon: 'folder-outline', on: 'folder', href: '/projects' },
+  { name: 'habits', title: 'العادات', icon: 'grid-outline', on: 'grid', href: '/habits' },
+  { name: 'calendar', title: 'التقويم', icon: 'calendar-outline', on: 'calendar', href: '/calendar' },
+  { name: 'notes', title: 'الملاحظات', icon: 'document-text-outline', on: 'document-text', href: '/notes' },
 ];
+const hidden = ['work', 'study', 'me'];
 
 export default function TabsLayout() {
   useNotificationsSync();
   return (
-    <View style={{ flex: 1 }}>
-      <Tabs screenOptions={{ headerShown: false }} tabBar={(p: any) => <TabBar {...p} />}>
+    <View style={{ flex: 1, backgroundColor: JOB.bg }}>
+      <Tabs screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: JOB.bg } }} tabBar={(p: any) => <TabBar {...p} />}>
         {tabs.map((t) => (
           <Tabs.Screen key={t.name} name={t.name} options={{ title: t.title }} />
+        ))}
+        {hidden.map((n) => (
+          <Tabs.Screen key={n} name={n} options={{ href: null }} />
         ))}
       </Tabs>
       <Fab />
@@ -31,57 +38,59 @@ export default function TabsLayout() {
   );
 }
 
-// Tab bar props here don't include `navigation`, so tabs navigate through the router.
-const tabHref: Record<string, '/' | '/tasks' | '/work' | '/study' | '/me'> = { index: '/', tasks: '/tasks', work: '/work', study: '/study', me: '/me' };
-
 function TabBar({ state }: { state: any }) {
-  const { c } = useTheme();
   const insets = useSafeAreaInsets();
+  const current = state.routes[state.index]?.name;
   return (
-    <>
-      <View
-        style={{
-          flexDirection: 'row',
-          justifyContent: 'space-around',
-          alignItems: 'flex-start',
-          backgroundColor: c.card,
-          borderTopWidth: 1,
-          borderTopColor: c.border,
-          paddingTop: 6,
-          height: 70 + insets.bottom,
-        }}
-      >
-        {state.routes.map((route: any, i: number) => {
-          const t = tabs.find((x) => x.name === route.name);
-          if (!t) return null;
-          const focused = state.index === i;
-          return (
-            <Pressable
-              key={route.key}
-              onPress={() => {
-                tap();
-                if (!focused) router.navigate(tabHref[route.name] ?? '/');
-              }}
-              style={{ width: 64, minHeight: 48, alignItems: 'center', gap: 3 }}
-            >
-              <Image source={focused ? t.on : t.icon} style={{ width: 32, height: 32 }} resizeMode="contain" />
-              <T size={11} w={focused ? 'bold' : 'medium'} color={focused ? c.text : c.sub} lh={1.2}>
-                {t.title}
-              </T>
-              <View style={{ width: 18, height: 3, borderRadius: 2, backgroundColor: focused ? c.text : 'transparent' }} />
-            </Pressable>
-          );
-        })}
-      </View>
-    </>
+    <View
+      style={{
+        position: 'absolute',
+        left: 12,
+        right: 12,
+        bottom: 10 + insets.bottom,
+        height: 64,
+        borderRadius: 28,
+        backgroundColor: 'rgba(20,24,22,0.94)',
+        borderWidth: 1,
+        borderColor: 'rgba(255,255,255,0.07)',
+        flexDirection: 'row',
+        justifyContent: 'space-around',
+        alignItems: 'center',
+        paddingHorizontal: 4,
+        shadowColor: '#000',
+        shadowOpacity: 0.5,
+        shadowRadius: 24,
+        shadowOffset: { width: 0, height: 12 },
+        elevation: 14,
+      }}
+    >
+      {tabs.map((t) => {
+        const focused = current === t.name;
+        return (
+          <Pressable
+            key={t.name}
+            onPress={() => {
+              tap();
+              if (!focused) router.navigate(t.href);
+            }}
+            style={{ alignItems: 'center', gap: 2, paddingVertical: 6, paddingHorizontal: 7, borderRadius: 16, backgroundColor: focused ? 'rgba(52,211,153,0.14)' : 'transparent', minWidth: 50 }}
+          >
+            <Ionicons name={focused ? t.on : t.icon} size={20} color={focused ? JOB.em : JOB.faint} />
+            <T size={10} w="medium" color={focused ? JOB.text : JOB.faint} lh={1.3}>
+              {t.title}
+            </T>
+          </Pressable>
+        );
+      })}
+    </View>
   );
 }
 
+/** Glowing + : a pill centred above the bar on Home, a round button elsewhere. */
 function Fab() {
-  const { c } = useTheme();
   const insets = useSafeAreaInsets();
-  const onWork = usePathname().startsWith('/work');
-  // H-04 quick add — green rounded square; black on the Work tab (as in the design)
+  const path = usePathname();
+  const home = path === '/';
   return (
     <Pressable
       accessibilityLabel="إضافة سريعة"
@@ -91,24 +100,23 @@ function Fab() {
       }}
       style={({ pressed }) => ({
         position: 'absolute',
-        left: onWork ? 18 : 20,
         bottom: 86 + insets.bottom,
-        width: onWork ? 58 : 56,
-        height: onWork ? 58 : 56,
-        borderRadius: onWork ? 20 : 18,
-        backgroundColor: onWork ? '#1F1F1F' : c.primary,
+        ...(home ? { alignSelf: 'center' as const, width: 68, height: 40, borderRadius: 999 } : { left: 20, width: 54, height: 54, borderRadius: 27 }),
+        backgroundColor: '#121614',
+        borderWidth: 1,
+        borderColor: 'rgba(255,255,255,0.16)',
         alignItems: 'center',
         justifyContent: 'center',
-        opacity: pressed ? 0.85 : 1,
-        shadowColor: onWork ? '#000' : c.primary,
-        shadowOpacity: onWork ? 0.24 : 0.28,
-        shadowRadius: 20,
-        shadowOffset: { width: 0, height: 8 },
-        elevation: 8,
+        transform: [{ scale: pressed ? 0.9 : 1 }],
+        shadowColor: JOB.em,
+        shadowOpacity: 0.55,
+        shadowRadius: 18,
+        shadowOffset: { width: 0, height: 6 },
+        elevation: 10,
         zIndex: 10,
       })}
     >
-      <Ionicons name="add" size={26} color="#FFFFFF" />
+      <Ionicons name="add" size={24} color="#FFFFFF" />
     </Pressable>
   );
 }

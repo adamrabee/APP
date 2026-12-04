@@ -23,6 +23,9 @@ type Op =
 const PK: Record<string, string> = { profiles: 'user_id', work_state: 'user_id' };
 const pk = (table: string) => PK[table] ?? 'id';
 
+/** Dev-only UI preview: a local fake user, never talks to Supabase. Off in production builds. */
+export const UI_PREVIEW = __DEV__ && process.env.EXPO_PUBLIC_UI_PREVIEW === '1';
+
 let userId: string | null = null;
 const cache = new Map<string, Map<string, Row>>();
 const listeners = new Map<string, Set<() => void>>();
@@ -106,6 +109,7 @@ export async function setUser(id: string | null) {
 export async function pull(table: string) {
   if (!userId) return;
   await loadLocal(table);
+  if (UI_PREVIEW) return;
   const all: Row[] = [];
   for (let from = 0; ; from += 1000) {
     const { data, error } = await supabase.from(table).select('*').range(from, from + 999);
@@ -135,7 +139,7 @@ export async function pull(table: string) {
 }
 
 export async function flush() {
-  if (flushing || !userId || queue.length === 0) return;
+  if (UI_PREVIEW || flushing || !userId || queue.length === 0) return;
   flushing = true;
   try {
     while (queue.length) {
